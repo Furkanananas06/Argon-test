@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Argon – kamera ile yüz, iskelet ve el tespiti</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1f2ee">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='42' fill='%232a55f0'/%3E%3Ccircle cx='50' cy='50' r='15' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+:root{
+  --paper:#f1f2ee; --card:#fbfbf9; --ink:#1a1e22; --muted:#6a7178; --line:#d9dbd5;
+  --accent:#2a55f0; --stage:#0d0f11;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{
+  background:var(--paper);color:var(--ink);
+  font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  display:flex;flex-direction:column;
+  padding-top:env(safe-area-inset-top,0px);
+}
+header{padding:12px 16px 4px;font-weight:700;font-size:20px;letter-spacing:-.01em}
+main{flex:1;overflow-y:auto;padding:8px 16px 16px}
+.tab{display:none}.tab.on{display:block}
+nav{
+  display:flex;border-top:1px solid var(--line);background:var(--card);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+nav button{
+  flex:1;padding:14px 0;border:0;background:none;font:inherit;font-weight:600;
+  color:var(--muted);border-top:3px solid transparent;margin-top:-1px;
+}
+nav button.on{color:var(--ink);border-top-color:var(--accent)}
+
+.stage{
+  position:relative;width:100%;background:var(--stage);border-radius:10px;overflow:hidden;
+  aspect-ratio:3/4;max-height:64vh;margin:0 auto;
+}
+.stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.stage video.mirror{transform:scaleX(-1)}
+.hint{
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  text-align:center;color:#c9cdd1;padding:24px;font-size:15px
+}
+.status{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--muted);margin:8px 2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.chip{
+  padding:9px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);
+  font:inherit;font-size:14px;color:var(--ink)
+}
+.chip:active{background:var(--line)}
+.primary{
+  width:100%;padding:15px;border:0;border-radius:10px;background:var(--accent);color:#fff;
+  font:inherit;font-weight:700;margin-top:4px
+}
+.primary.stop{background:var(--ink)}
+
+h2{font-size:15px;margin:22px 0 6px;font-weight:700}
+.group{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:2px 14px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row label{flex:1}
+.row small{display:block;color:var(--muted);font-size:12px}
+.row input[type=range]{width:44%}
+.row select{font:inherit;padding:7px 8px;border-radius:8px;border:1px solid var(--line);background:var(--paper);color:var(--ink)}
+.row input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-radius:8px;padding:2px;background:none}
+.sw{position:relative;width:46px;height:28px;flex:none}
+.sw input{opacity:0;position:absolute;inset:0;width:100%;height:100%;margin:0}
+.sw span{position:absolute;inset:0;border-radius:999px;background:#c3c6c0;transition:background .15s}
+.sw span::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .15s}
+.sw input:checked+span{background:var(--accent)}
+.sw input:checked+span::after{transform:translateX(18px)}
+.val{min-width:2ch;text-align:right;color:var(--muted);font-size:14px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.counts{font-weight:600;font-size:14px;min-height:21px;margin:0 2px 4px}
+.stage:fullscreen{max-height:none;border-radius:0;aspect-ratio:auto!important}
+.note{color:var(--muted);font-size:13px;margin:18px 2px 0}
+</style>
+</head>
+<body>
+<header>Argon</header>
+<main>
+  <section id="tab-cam" class="tab on">
+    <div class="stage" id="stage">
+      <video id="video" playsinline muted></video>
+      <canvas id="cv"></canvas>
+      <div class="hint" id="hint">Başlat’a dokun ve kamera iznini ver.</div>
+    </div>
+    <div class="status"><span id="msg">Hazır</span><span id="fps"></span></div>
+    <div class="counts" id="counts"></div>
+    <div class="chips" id="presets"></div>
+    <div class="chips"><button class="chip" id="snap">Fotoğraf çek</button><button class="chip" id="full">Tam ekran</button></div>
+    <button class="primary" id="go">Kamerayı başlat</button>
+  </section>
+
+  <section id="tab-set" class="tab">
+    <div id="settings"></div>
+    <button class="chip" id="reset" style="margin-top:18px">Ayarları sıfırla</button>
+    <p class="note">Görüntü telefonundan çıkmaz. Algılama tamamen tarayıcında yapılır, hiçbir şey kaydedilmez veya gönderilmez.</p>
+  </section>
+</main>
+<nav>
+  <button class="on" data-tab="cam">Kamera</button>
+  <button data-tab="set">Ayarlar</button>
+</nav>
+
+<script type="module">
+import { FilesetResolver, FaceDetector, FaceLandmarker, PoseLandmarker, HandLandmarker }
+  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const MODEL = {
+  fd:   "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
+  fl:   "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+  pose: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+  hand: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
+};
+
+/* ---------- Ayarlar ---------- */
+const DEFAULTS = {
+  faceBox:true, faceMesh:"off", numFaces:2,
+  bodyBox:false, skeleton:true, joints:true, numPoses:1,
+  handBox:false, handSkeleton:true, numHands:2,
+  labels:true, mirror:true, thickness:3, conf:0.4, trackConf:0.4, smooth:50, hold:300, cap:0, delegate:"GPU", poseModel:"lite", camFps:"60", boxStyle:"corner", dotSize:4, labelSize:100, meshAlpha:70, hideVideo:false, stats:true,
+  cFace:"#22d3a0", cBody:"#ffb020", cHand:"#4da3ff",
+  facing:"user", fingers:true, wake:true, res:"480"
+};
+let cfg = {...DEFAULTS};
+try { Object.assign(cfg, JSON.parse(localStorage.getItem("argon") || "{}")); } catch(e){}
+const save = () => { try { localStorage.setItem("argon", JSON.stringify(cfg)); } catch(e){} };
+
+const RES = {360:480, 480:640, 720:1280};
+const GROUPS = [
+  {t:"Yüz", items:[
+    {k:"faceBox", type:"toggle", l:"Yüze kare çiz"},
+    {k:"faceMesh", type:"select", l:"Yüz ağı", o:[["off","Kapalı"],["contour","Hatlar"],["full","Tam ağ"]]},
+    {k:"numFaces", type:"range", l:"En fazla yüz", min:1, max:5, step:1},
+    {k:"meshAlpha", type:"range", l:"Yüz ağı görünürlüğü (%)", min:10, max:100, step:5}
+  ]},
+  {t:"Vücut", items:[
+    {k:"skeleton", type:"toggle", l:"İskelet çizgileri"},
+    {k:"joints", type:"toggle", l:"Eklem noktaları"},
+    {k:"bodyBox", type:"toggle", l:"Vücuda kare çiz"},
+    {k:"numPoses", type:"range", l:"En fazla kişi", min:1, max:3, step:1},
+    {k:"poseModel", type:"select", l:"Vücut modeli", o:[["lite","Hızlı"],["full","Dengeli"],["heavy","Doğru (yavaş)"]]}
+  ]},
+  {t:"El", items:[
+    {k:"handSkeleton", type:"toggle", l:"El iskeleti"},
+    {k:"handBox", type:"toggle", l:"Ele kare çiz"},
+    {k:"fingers", type:"toggle", l:"Parmak say", s:"El karesi açıkken görünür"},
+    {k:"numHands", type:"range", l:"En fazla el", min:1, max:4, step:1}
+  ]},
+  {t:"Görünüm", items:[
+    {k:"labels", type:"toggle", l:"Etiket göster"},
+    {k:"thickness", type:"range", l:"Çizgi kalınlığı", min:1, max:8, step:1},
+    {k:"dotSize", type:"range", l:"Nokta boyutu", min:1, max:10, step:1},
+    {k:"labelSize", type:"range", l:"Etiket boyutu (%)", min:50, max:200, step:10},
+    {k:"boxStyle", type:"select", l:"Kare stili", o:[["corner","Köşeli"],["full","Tam çerçeve"]]},
+    {k:"hideVideo", type:"toggle", l:"Kamera görüntüsünü gizle", s:"Sadece çizimler kalır"},
+    {k:"stats", type:"toggle", l:"FPS ve hız bilgisi"},
+    {k:"cFace", type:"color", l:"Yüz rengi"},
+    {k:"cBody", type:"color", l:"Vücut rengi"},
+    {k:"cHand", type:"color", l:"El rengi"}
+  ]},
+  {t:"Kamera ve algılama", items:[
+    {k:"facing", type:"select", l:"Kamera", o:[["user","Ön kamera"],["environment","Arka kamera"]]},
+    {k:"mirror", type:"toggle", l:"Ayna görünümü"},
+    {k:"res", type:"select", l:"Çözünürlük", o:[["360","Çok düşük (en hızlı)"],["480","Düşük"],["720","Yüksek (yavaş)"]]},
+    {k:"camFps", type:"select", l:"Kamera kare hızı", o:[["30","30"],["60","60 (varsa)"]]},
+    {k:"wake", type:"toggle", l:"Ekran kapanmasın"},
+    {k:"conf", type:"range", l:"Algılama hassasiyeti", min:0.1, max:0.9, step:0.05, s:"Düşük değer daha kolay bulur, yanlış algı artar"},
+    {k:"trackConf", type:"range", l:"Takip hassasiyeti", min:0.1, max:0.9, step:0.05, s:"Hızlı harekette kaybetmemesi için düşük tut"},
+    {k:"smooth", type:"range", l:"Yumuşatma (%)", min:0, max:100, step:5, s:"Yüksek değer titremeyi azaltır, biraz gecikme yapar"},
+    {k:"hold", type:"range", l:"Kayıp toleransı (ms)", min:0, max:1000, step:50, s:"Kaybolunca çizimi bu süre ekranda tutar"},
+    {k:"cap", type:"select", l:"Algılama hızı sınırı", o:[["0","Sınırsız"],["30","30 fps"],["20","20 fps"],["15","15 fps"]]},
+    {k:"delegate", type:"select", l:"İşlemci", o:[["GPU","GPU (hızlı)"],["CPU","CPU (uyumlu)"]]}
+  ]}
+];
+
+const PRESETS = {
+  "Hepsi":   {faceBox:true,  faceMesh:"off",     bodyBox:false, skeleton:true,  joints:true,  handBox:false, handSkeleton:true},
+  "Yüz":     {faceBox:true,  faceMesh:"contour", bodyBox:false, skeleton:false, joints:false, handBox:false, handSkeleton:false},
+  "İskelet": {faceBox:false, faceMesh:"off",     bodyBox:true,  skeleton:true,  joints:true,  handBox:false, handSkeleton:false},
+  "El":      {faceBox:false, faceMesh:"off",     bodyBox:false, skeleton:false, joints:false, handBox:true,  handSkeleton:true},
+  "Sadece kamera": {faceBox:false, faceMesh:"off", bodyBox:false, skeleton:false, joints:false, handBox:false, handSkeleton:false}
+};
+
+const $ = id => document.getElementById(id);
+
+function buildSettings(){
+  const root = $("settings"); root.innerHTML = "";
+  for (const g of GROUPS){
+    const h = document.createElement("h2"); h.textContent = g.t; root.appendChild(h);
+    const box = document.createElement("div"); box.className = "group";
+    for (const it of g.items){
+      const row = document.createElement("div"); row.className = "row";
+      const id = "s-" + it.k;
+      const lab = document.createElement("label"); lab.htmlFor = id; lab.textContent = it.l;
+      if (it.s){ const s = document.createElement("small"); s.textContent = it.s; lab.appendChild(s); }
+      row.appendChild(lab);
+      let input, val;
+      if (it.type === "toggle"){
+        const w = document.createElement("div"); w.className = "sw";
+        input = document.createElement("input"); input.type = "checkbox"; input.id = id; input.checked = !!cfg[it.k];
+        const sp = document.createElement("span"); w.append(input, sp); row.appendChild(w);
+        input.onchange = () => set(it.k, input.checked);
+      } else if (it.type === "select"){
+        input = document.createElement("select"); input.id = id;
+        for (const [v,t] of it.o){ const o = document.createElement("option"); o.value = v; o.textContent = t; input.appendChild(o); }
+        input.value = cfg[it.k]; row.appendChild(input);
+        input.onchange = () => set(it.k, input.value);
+      } else if (it.type === "range"){
+        input = document.createElement("input"); input.type = "range"; input.id = id;
+        input.min = it.min; input.max = it.max; input.step = it.step; input.value = cfg[it.k];
+        val = document.createElement("span"); val.className = "val"; val.textContent = cfg[it.k];
+        row.append(input, val);
+        input.oninput = () => { val.textContent = input.value; set(it.k, parseFloat(input.value)); };
+      } else if (it.type === "color"){
+        input = document.createElement("input"); input.type = "color"; input.id = id; input.value = cfg[it.k];
+        row.appendChild(input);
+        input.oninput = () => set(it.k, input.value);
+      }
+      box.appendChild(row);
+    }
+    root.appendChild(box);
+  }
+}
+
+function set(k, v){
+  cfg[k] = v; save();
+  if (k === "facing"){ cfg.mirror = (v === "user"); buildSettings(); if (stream) startCamera(); }
+  if (k === "mirror") applyMirror();
+  if (k === "res" && stream) startCamera();
+  if (k === "wake") wake();
+  if (k === "delegate" || k === "poseModel") resetModels(k === "poseModel" ? ["pose"] : ["fd","fl","pose","hand"]);
+  if (k === "camFps" && stream) startCamera();
+  if (k === "hideVideo") applyMirror();
+  applyModelOptions();
+}
+
+/* ---------- Sekmeler ve hazır ayarlar ---------- */
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.id === "tab-" + b.dataset.tab));
+});
+for (const name of Object.keys(PRESETS)){
+  const b = document.createElement("button"); b.className = "chip"; b.textContent = name;
+  b.onclick = () => { Object.assign(cfg, PRESETS[name]); save(); buildSettings(); };
+  $("presets").appendChild(b);
+}
+$("reset").onclick = () => { cfg = {...DEFAULTS}; save(); buildSettings(); applyMirror(); applyModelOptions(); if (stream) startCamera(); };
+
+/* ---------- Modeller (ihtiyaç olunca yüklenir) ---------- */
+let fileset = null;
+const M = {};          // yüklenmiş modeller
+const state = {};      // undefined=istenmedi, "loading", "ready", "failed"
+
+const POSE = {lite:"pose_landmarker_lite", full:"pose_landmarker_full", heavy:"pose_landmarker_heavy"};
+const modelUrl = n => {
+  if (n !== "pose") return MODEL[n];
+  const f = POSE[cfg.poseModel] || POSE.lite;
+  return "https://storage.googleapis.com/mediapipe-models/pose_landmarker/" + f + "/float16/1/" + f + ".task";
+};
+const DEL = {};
+async function build(name){
+  fileset = fileset || await FilesetResolver.forVisionTasks(WASM);
+  const tc = cfg.trackConf;
+  const make = async delegate => {
+    const base = { modelAssetPath: modelUrl(name), delegate };
+    let m;
+    if (name === "fd") m = await FaceDetector.createFromOptions(fileset, {baseOptions:base, runningMode:"VIDEO", minDetectionConfidence:cfg.conf});
+    else if (name === "fl") m = await FaceLandmarker.createFromOptions(fileset, {baseOptions:base, runningMode:"VIDEO", numFaces:cfg.numFaces, minFaceDetectionConfidence:cfg.conf, minFacePresenceConfidence:tc, minTrackingConfidence:tc});
+    else if (name === "pose") m = await PoseLandmarker.createFromOptions(fileset, {baseOptions:base, runningMode:"VIDEO", numPoses:cfg.numPoses, minPoseDetectionConfidence:cfg.conf, minPosePresenceConfidence:tc, minTrackingConfidence:tc});
+    else m = await HandLandmarker.createFromOptions(fileset, {baseOptions:base, runningMode:"VIDEO", numHands:cfg.numHands, minHandDetectionConfidence:cfg.conf, minHandPresenceConfidence:tc, minTrackingConfidence:tc});
+    DEL[name] = delegate; return m;
+  };
+  if (cfg.delegate === "CPU") return make("CPU");
+  try { return await make("GPU"); } catch(e){ return await make("CPU"); }
+}
+function ensure(name){
+  if (state[name]) return;
+  state[name] = "loading";
+  build(name).then(m => { M[name] = m; state[name] = "ready"; })
+    .catch(e => { state[name] = "failed"; $("msg").textContent = "Model yüklenemedi (internet var mı?)"; console.error(e); });
+}
+function resetModels(names){
+  for (const n of names){ try { M[n] && M[n].close(); } catch(e){} delete M[n]; delete state[n]; delete DEL[n]; }
+  resetTracks();
+}
+function applyModelOptions(){
+  const tc = cfg.trackConf;
+  try {
+    M.fd   && M.fd.setOptions({minDetectionConfidence:cfg.conf});
+    M.fl   && M.fl.setOptions({numFaces:cfg.numFaces, minFaceDetectionConfidence:cfg.conf, minFacePresenceConfidence:tc, minTrackingConfidence:tc});
+    M.pose && M.pose.setOptions({numPoses:cfg.numPoses, minPoseDetectionConfidence:cfg.conf, minPosePresenceConfidence:tc, minTrackingConfidence:tc});
+    M.hand && M.hand.setOptions({numHands:cfg.numHands, minHandDetectionConfidence:cfg.conf, minHandPresenceConfidence:tc, minTrackingConfidence:tc});
+  } catch(e){ console.error(e); }
+}
+
+/* ---------- Kamera ---------- */
+const video = $("video"), cv = $("cv"), ctx = cv.getContext("2d");
+let stream = null, running = false, lastT = -1;
+
+function applyMirror(){ video.classList.toggle("mirror", cfg.mirror); video.style.visibility = cfg.hideVideo ? "hidden" : "visible"; }
+function sizeCanvas(){
+  if (!video.videoWidth) return;
+  cv.width = video.videoWidth; cv.height = video.videoHeight;
+  $("stage").style.aspectRatio = video.videoWidth + " / " + video.videoHeight;
+}
+video.addEventListener("resize", sizeCanvas);
+let lock = null;
+async function wake(){
+  try {
+    if (cfg.wake && stream && "wakeLock" in navigator) lock = await navigator.wakeLock.request("screen");
+    else if (lock){ await lock.release(); lock = null; }
+  } catch(e){}
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && stream){ stopAll(); $("msg").textContent = "Arka plana geçince kamera kapanır"; }
+});
+
+async function startCamera(){
+  stopStream();
+  lastT = -1; resetTracks();
+  for (const k in state) if (state[k] === "failed") delete state[k];
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    $("msg").textContent = "Bu tarayıcı kamerayı desteklemiyor ya da sayfa https ile açılmadı."; return;
+  }
+  $("msg").textContent = "Kamera açılıyor…";
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video:{ facingMode:cfg.facing, width:{ideal:RES[cfg.res] || 640}, height:{ideal:+cfg.res || 480}, frameRate:{ideal:+cfg.camFps || 30} }, audio:false
+    });
+  } catch(e){
+    $("msg").textContent = e.name === "NotAllowedError" ? "Kamera izni verilmedi. Tarayıcı ayarlarından izin ver." : e.name === "NotFoundError" ? "Kamera bulunamadı." : "Kamera açılamadı (" + e.name + ")";
+    return;
+  }
+  video.srcObject = stream;
+  stream.getVideoTracks()[0].addEventListener("ended", () => { if (stream){ stopAll(); $("msg").textContent = "Kamera bağlantısı koptu"; } });
+  await video.play();
+  await new Promise(r => video.videoWidth ? r() : video.addEventListener("loadedmetadata", r, {once:true}));
+  sizeCanvas();
+  $("hint").style.display = "none";
+  applyMirror();
+  $("go").textContent = "Durdur"; $("go").classList.add("stop");
+  $("msg").textContent = "Çalışıyor";
+  wake();
+  if (!running){ running = true; schedule(++gen); }
+}
+function stopStream(){
+  if (stream){ stream.getTracks().forEach(t => t.stop()); stream = null; }
+}
+function stopAll(){
+  running = false; stopStream(); video.srcObject = null;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  $("hint").style.display = "flex"; $("fps").textContent = ""; $("counts").textContent = ""; lastCt = ""; wake();
+  $("go").textContent = "Kamerayı başlat"; $("go").classList.remove("stop");
+  $("msg").textContent = "Durdu";
+}
+$("go").onclick = () => stream ? stopAll() : startCamera();
+
+$("snap").onclick = () => {
+  if (!stream){ $("msg").textContent = "Önce kamerayı başlat"; return; }
+  const o = document.createElement("canvas"); o.width = cv.width; o.height = cv.height;
+  const c = o.getContext("2d");
+  if (cfg.mirror){ c.translate(o.width, 0); c.scale(-1, 1); }
+  c.fillStyle = "#0d0f11"; c.fillRect(0, 0, o.width, o.height);
+  if (!cfg.hideVideo) c.drawImage(video, 0, 0, o.width, o.height);
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.drawImage(cv, 0, 0);
+  o.toBlob(b => {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "argon-" + Date.now() + ".png"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000); $("msg").textContent = "Fotoğraf kaydedildi";
+  }, "image/png");
+};
+$("full").onclick = () => {
+  const s = $("stage");
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (s.requestFullscreen) s.requestFullscreen();
+  else $("msg").textContent = "Bu tarayıcı tam ekranı desteklemiyor";
+};
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function fingerCount(lm){
+  let n = 0;
+  for (const [t, p] of [[8,6],[12,10],[16,14],[20,18]]) if (dist(lm[t], lm[0]) > dist(lm[p], lm[0]) * 1.05) n++;
+  if (dist(lm[4], lm[17]) > dist(lm[3], lm[17]) * 1.1) n++;
+  return n;
+}
+let lastCt = "";
+
+/* ---------- Çizim yardımcıları ---------- */
+function toPts(lm, w, h){
+  return lm.map(l => ({ x:(cfg.mirror ? 1 - l.x : l.x) * w, y:l.y * h, v:l.v }));
+}
+function lines(pts, list, color, lw, minV){
+  ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = "round"; ctx.beginPath();
+  for (const c of list){
+    const a = pts[c.start], b = pts[c.end];
+    if (!a || !b) continue;
+    if (minV && ((a.v !== undefined && a.v < minV) || (b.v !== undefined && b.v < minV))) continue;
+    ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+  }
+  ctx.stroke();
+}
+function dots(pts, color, r, minV){
+  ctx.fillStyle = color; ctx.beginPath();
+  for (const p of pts){
+    if (minV && p.v !== undefined && p.v < minV) continue;
+    ctx.moveTo(p.x + r, p.y); ctx.arc(p.x, p.y, r, 0, 6.2832);
+  }
+  ctx.fill();
+}
+function bbox(pts, minV, pad){
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, n = 0;
+  for (const p of pts){
+    if (minV && p.v !== undefined && p.v < minV) continue;
+    x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); n++;
+  }
+  if (!n) return null;
+  const px = (x1 - x0) * pad, py = (y1 - y0) * pad;
+  return { x:x0 - px, y:y0 - py, w:x1 - x0 + 2*px, h:y1 - y0 + 2*py };
+}
+function box(b, color, lw, label){
+  ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineJoin = "round";
+  const k = cfg.boxStyle === "full" ? 0 : Math.min(b.w, b.h) * 0.22;
+  ctx.beginPath();
+  ctx.moveTo(b.x, b.y + k); ctx.lineTo(b.x, b.y); ctx.lineTo(b.x + k, b.y);
+  ctx.moveTo(b.x + b.w - k, b.y); ctx.lineTo(b.x + b.w, b.y); ctx.lineTo(b.x + b.w, b.y + k);
+  ctx.moveTo(b.x + b.w, b.y + b.h - k); ctx.lineTo(b.x + b.w, b.y + b.h); ctx.lineTo(b.x + b.w - k, b.y + b.h);
+  ctx.moveTo(b.x + k, b.y + b.h); ctx.lineTo(b.x, b.y + b.h); ctx.lineTo(b.x, b.y + b.h - k);
+  ctx.stroke();
+  ctx.globalAlpha = k ? 0.5 : 1; ctx.lineWidth = k ? Math.max(1, lw / 3) : lw; ctx.strokeRect(b.x, b.y, b.w, b.h); ctx.globalAlpha = 1;
+  if (cfg.labels && label){
+    const fs = Math.round(cv.width / 32 * cfg.labelSize / 100);
+    ctx.font = "600 " + fs + "px system-ui,sans-serif";
+    const tw = ctx.measureText(label).width + fs * 0.8;
+    const ty = Math.max(0, b.y - fs * 1.5);
+    ctx.fillStyle = color; ctx.fillRect(b.x, ty, tw, fs * 1.4);
+    ctx.fillStyle = "#0d0f11"; ctx.textBaseline = "middle"; ctx.fillText(label, b.x + fs * 0.4, ty + fs * 0.7);
+  }
+}
+
+/* ---------- Takip, yumuşatma, ana döngü ---------- */
+const TR = {fd:[], fl:[], pose:[], hand:[]};
+function resetTracks(){ for (const k in TR) TR[k] = []; }
+function track(kind, sets, now, scores){
+  const arr = TR[kind];
+  sets.forEach((lm, i) => {
+    const p = lm.map(l => ({x:l.x, y:l.y, v:l.visibility}));
+    const prev = arr[i];
+    if (prev && prev.p.length === p.length && cfg.smooth > 0){
+      let d = 0;
+      for (let j = 0; j < p.length; j++) d += Math.abs(p[j].x - prev.p[j].x) + Math.abs(p[j].y - prev.p[j].y);
+      d /= p.length;
+      const a = Math.min(1, (1 - cfg.smooth / 100 * 0.9) + d * 30);   // hızlı harekette yumuşatma otomatik azalır
+      for (let j = 0; j < p.length; j++){
+        p[j].x = prev.p[j].x + (p[j].x - prev.p[j].x) * a;
+        p[j].y = prev.p[j].y + (p[j].y - prev.p[j].y) * a;
+      }
+    }
+    arr[i] = {p, t:now, s:scores ? scores[i] : 0};
+  });
+  while (arr.length > sets.length && now - arr[arr.length - 1].t > cfg.hold) arr.pop();
+}
+
+let gen = 0, tLast = 0, ms = 0, frames = 0, tFps = performance.now(), errs = 0;
+function schedule(g){
+  const f = () => { if (!running || g !== gen) return; schedule(g); step(); };
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(f); else requestAnimationFrame(f);
+}
+
+function step(){
+  if (video.readyState < 2 || video.currentTime === lastT) return;
+  const ts = performance.now();
+  if (cfg.cap && ts - tLast < 1000 / cfg.cap - 2) return;
+  tLast = ts; lastT = video.currentTime;
+
+  const needFd = cfg.faceBox && cfg.faceMesh === "off";
+  const needFl = cfg.faceMesh !== "off";
+  const needPose = cfg.skeleton || cfg.joints || cfg.bodyBox;
+  const needHand = cfg.handSkeleton || cfg.handBox;
+  if (needFd) ensure("fd");
+  if (needFl) ensure("fl");
+  if (needPose) ensure("pose");
+  if (needHand) ensure("hand");
+  if (Object.values(state).includes("loading")) $("msg").textContent = "Model yükleniyor…";
+  else if ($("msg").textContent === "Model yükleniyor…") $("msg").textContent = "Çalışıyor";
+
+  const w = cv.width, h = cv.height, t0 = performance.now();
+  try {
+    if (needFd && M.fd){
+      const ds = M.fd.detectForVideo(video, ts).detections.slice(0, cfg.numFaces);
+      track("fd", ds.map(d => { const b = d.boundingBox; return [{x:b.originX / w, y:b.originY / h, visibility:1}, {x:(b.originX + b.width) / w, y:(b.originY + b.height) / h, visibility:1}]; }),
+            ts, ds.map(d => d.categories[0] ? d.categories[0].score : 0));
+    }
+    if (needFl && M.fl)     track("fl", M.fl.detectForVideo(video, ts).faceLandmarks, ts);
+    if (needPose && M.pose) track("pose", M.pose.detectForVideo(video, ts).landmarks, ts);
+    if (needHand && M.hand) track("hand", M.hand.detectForVideo(video, ts).landmarks, ts);
+    errs = 0;
+  } catch(e){
+    console.error(e);
+    if (++errs > 8 && cfg.delegate === "GPU"){
+      cfg.delegate = "CPU"; save(); resetModels(["fd","fl","pose","hand"]); buildSettings(); errs = 0;
+      $("msg").textContent = "GPU hata verdi, CPU'ya geçildi";
+    }
+  }
+  const dt = performance.now() - t0; ms = ms ? ms * 0.9 + dt * 0.1 : dt;
+  draw(ts, needFd, needFl, needPose, needHand);
+
+  frames++;
+  if (ts - tFps > 1000){
+    $("fps").textContent = cfg.stats ? frames + " fps · " + Math.round(ms) + " ms · " + (DEL.hand || DEL.pose || DEL.fl || DEL.fd || "") : "";
+    frames = 0; tFps = ts;
+  }
+}
+
+function draw(now, needFd, needFl, needPose, needHand){
+  const w = cv.width, h = cv.height;
+  ctx.clearRect(0, 0, w, h);
+  const sc = w / 640, lw = Math.max(1, cfg.thickness * sc), dr = Math.max(1, cfg.dotSize * sc);
+  const live = k => TR[k].filter(e => now - e.t <= cfg.hold + 1);
+  let nF = 0, nB = 0, nH = 0;
+
+  if (needFd) for (const e of live("fd")){
+    nF++; const b = bbox(toPts(e.p, w, h), 0, 0);
+    if (b) box(b, cfg.cFace, lw, "Yüz " + Math.round(e.s * 100) + "%");
+  }
+  if (needFl) for (const e of live("fl")){
+    nF++; const pts = toPts(e.p, w, h);
+    ctx.globalAlpha = cfg.meshAlpha / 100;
+    lines(pts, cfg.faceMesh === "full" ? FaceLandmarker.FACE_LANDMARKS_TESSELATION : FaceLandmarker.FACE_LANDMARKS_CONTOURS, cfg.cFace, Math.max(1, lw / 3));
+    ctx.globalAlpha = 1;
+    if (cfg.faceBox){ const b = bbox(pts, 0, 0.08); if (b) box(b, cfg.cFace, lw, "Yüz"); }
+  }
+  if (needPose) for (const e of live("pose")){
+    nB++; const pts = toPts(e.p, w, h);
+    if (cfg.skeleton) lines(pts, PoseLandmarker.POSE_CONNECTIONS, cfg.cBody, lw, 0.4);
+    if (cfg.joints) dots(pts, cfg.cBody, dr, 0.4);
+    if (cfg.bodyBox){ const b = bbox(pts, 0.5, 0.06); if (b) box(b, cfg.cBody, lw, "Vücut"); }
+  }
+  if (needHand) for (const e of live("hand")){
+    nH++; const pts = toPts(e.p, w, h);
+    if (cfg.handSkeleton){ lines(pts, HandLandmarker.HAND_CONNECTIONS, cfg.cHand, lw); dots(pts, cfg.cHand, dr * 0.9); }
+    if (cfg.handBox){ const b = bbox(pts, 0, 0.15); if (b) box(b, cfg.cHand, lw, "El" + (cfg.fingers ? " · " + fingerCount(pts) + " parmak" : "")); }
+  }
+  const ct = [(needFd || needFl) ? nF + " yüz" : "", needPose ? nB + " kişi" : "", needHand ? nH + " el" : ""].filter(Boolean).join(" · ");
+  if (ct !== lastCt){ lastCt = ct; $("counts").textContent = ct; }
+}
+
+buildSettings();
+applyMirror();
+</script>
+</body>
+</html>
